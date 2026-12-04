@@ -109,7 +109,8 @@ grant(handler) = 0x01 || crypto_box_seal(tenantSk, handlerPk)
 fingerprint(pk) = crypto_generichash(13, pk) with the last 4 bits cleared   // 100 bits
 ```
 shown like a case code (section 2) but without the check character: 20 Crockford characters, `XXXX-XXXX-XXXX-XXXX-XXXX`. It is compared, not typed in full. 100 bits make finding another key with the same fingerprint impractical.
-- **Grant:** the new handler's app shows their own fingerprint. They read it to the granting handler in person or by phone; the granting handler types the last group, as when confirming a case code. Only on a match is the grant uploaded. This step cannot be skipped.
+- **Grant:** the new handler's app shows their own fingerprint. They read it to the granting handler in person or by phone; the granting handler types all 20 characters. Only on a full match is the grant uploaded. This step cannot be skipped.
+  - Changed 2026-12-04 (whistledoor-app#111): until then only the last group was typed and groups 1–4 were compared aloud. The app enforced 20 bits, and a compromised server that knows the real `handlerPk` can generate a key with the same last group in about 2^20 tries, seconds to a minute on one core. Typing the full fingerprint enforces all 100 bits; grants are rare enough for the extra typing.
 - **Recovery key:** no check needed; `recoveryPk` is derived in the same browser that holds the key.
 - **Reporters:** the QR poster links to `https://<tenant>.melden.whistledoor.at/#fp=<20 characters>`. Browsers never send the fragment to the server. The reporter app compares it with the fetched `tenantPk` and refuses to submit on a mismatch. This turns key substitution into code substitution, which the published bundle hash makes detectable (threat model D9). Reporters who type the address by hand get no check.
 
