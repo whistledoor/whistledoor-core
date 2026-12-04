@@ -1,6 +1,6 @@
 # Crypto design
 
-Status: draft, 2026-10-26, last changed 2026-11-10. Implements the decisions in the private `whistledoor-app/docs/PLAN.md` and issue #2, against the actors in [threat-model.md](threat-model.md). `packages/crypto` must match this document; a change here comes first, code second.
+Status: draft, 2026-10-26, last changed 2026-12-04. Implements the decisions in the private `whistledoor-app/docs/PLAN.md` and issue #2, against the actors in [threat-model.md](threat-model.md). `packages/crypto` must match this document; a change here comes first, code second.
 
 Items marked **(proposed)** go beyond the settled decisions and need sign-off in review. Items marked **open** are not decided.
 
@@ -13,7 +13,7 @@ Items marked **(proposed)** go beyond the settled decisions and need sign-off in
   - `crypto_pwhash` (Argon2id13)
   - `crypto_generichash`, `crypto_kdf_derive_from_key`: needed to split one secret into independent keys (sections 2 and 3)
   - `crypto_secretstream_xchacha20poly1305_*`: for files (section 6)
-  - `randombytes_buf`, `memzero`
+  - `randombytes_buf`, `memzero`, `memcmp` (constant-time compare, for the recovery proof in section 4)
 - No hand-built constructions: no custom modes, no manual nonce counters, no raw ChaCha or HMAC.
 - Every key derivation uses its own `crypto_kdf` context (8 bytes) so keys from different purposes can never collide: `WDcase01`, `WDpass01`, `WDrcvr01`.
 - Every stored ciphertext starts with a 1-byte format version (`0x01`), so formats and parameters can change later without guessing. Formats below show it as `0x01 ||`. A reader rejects any other version.
@@ -134,7 +134,7 @@ grant(recovery) = 0x01 || crypto_box_seal(tenantSk, recoveryPk)
 client:  recoveryKeyPair  = derived from the typed key (above)
          proof            = recovery proof (below), one fresh challenge
          tenantSk         = crypto_box_seal_open(grant(recovery), recoveryKeyPair)
-         check            = crypto_box_seal_open(crypto_box_seal(random(32), tenantPk), (tenantPk, tenantSk))
+         check            = tenantKeyMatches(tenantPk, tenantSk)   // seal 32 random bytes to tenantPk, open with tenantSk
          grant(self)      = 0x01 || crypto_box_seal(tenantSk, ownHandlerPk)
 server:  checks proof as below, then stores grant(self) only onto the handler's own row without a grant
 ```
@@ -147,16 +147,20 @@ server:  checks proof as below, then stores grant(self) only onto the handler's 
 - No colleague gate (changed 2026-11-10). The proof used to be offered only when no other member with a grant shared a tenant with the handler. A colleague who has left but was never removed then blocked the recovery key while being unable to help. The recovery key gives full access to `tenantSk` anyway, so asking a colleague first adds no protection. The app still suggests the colleague first and offers the key as the other way. The key never leaves the browser, and the recovery key pair has no signing key, so the proof is opening something sealed to `recoveryPk`:
 ```
 server:  challenge = randombytes_buf(32)
-         sealed    = 0x01 || crypto_box_seal(challenge, recoveryPk)     // sent to the client
-         expected  = messageHash(challenge)                             // the only thing kept
-client:  opened    = crypto_box_seal_open(sealed, recoveryKeyPair)
-         proof     = messageHash(opened)                                // sent to the server
-server:  constant-time compare of proof and expected
+         sealed    = 0x01 || crypto_box_seal("WDchal01" || challenge, recoveryPk)   // 89 bytes, sent to the client
+         expected  = crypto_generichash(32, challenge, key = "WDrcvr01 recovery proof")   // the only thing kept
+client:  rejects sealed unless it is exactly 89 bytes
+         opened    = crypto_box_seal_open(sealed, recoveryKeyPair)
+         rejects opened unless it starts with "WDchal01"
+         proof     = crypto_generichash(32, opened[8..40], key = "WDrcvr01 recovery proof")   // sent to the server
+server:  memcmp(proof, expected), constant time
 ```
-- **The client returns the hash, never `opened`.** `sealed` has the same shape as `grant(recovery)`, and only `recoveryPk` is needed to make one. A compromised server could send the stored grant as the challenge; a client that returned what it opened would hand over `tenantSk`. With the hash, the server learns `messageHash(tenantSk)`, which no key is derived from and which cannot be reversed for a 256-bit random value.
+- **Two guards against a server that sends the recovery grant as the challenge.** `grant(recovery)` is also something sealed to `recoveryPk`, and a compromised server could send it in place of a challenge; a client that returned what it opened would hand over `tenantSk`.
+  - The challenge has its own shape: an 8-byte prefix in front of the 32 random bytes, so it is 89 bytes stored while a grant is 81. The client refuses anything else before opening it. (Changed 2026-12-04; before, the challenge had the grant's exact shape.)
+  - The client returns a keyed hash, never `opened`. Even if something slipped past the shape check, the server would learn a keyed hash of a 256-bit random value, which no key is derived from. The key separates the proof from every other `crypto_generichash` in this design. (Changed 2026-12-04; before, it was the unkeyed `messageHash`.)
+- In `@whistledoor/crypto` these are `createRecoveryChallenge` and `recoveryProofMatches` (server) and `answerRecoveryChallenge` (client), which returns only the proof. Callers never handle the opened challenge.
 - One try per challenge, valid for 5 minutes. A proof that reaches the server is audited either way. A wrong recovery key already fails to open the challenge in the browser, so that attempt sends nothing and leaves no entry.
 - The proof resets the account's second factor. It grants no key: the handler still needs their password for `kek`. A handler who also lost the password uses the recovery key for its real purpose (above).
-- Reused calls: `grantTenantKey` seals the challenge and `openTenantGrant` opens it, though neither is a grant. **Open:** give the pair its own names in `@whistledoor/crypto`, with the hash inside the client call so no caller can get it wrong.
 
 ## 5. Report and messages
 

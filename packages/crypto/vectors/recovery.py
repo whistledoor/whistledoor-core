@@ -54,6 +54,9 @@ lines = [
 for name, key in keys.items():
     pk = public_key(key)
     grant = VERSION + box_seal(tenant_sk, pk, fixed(f"recovery grant {name}", 32))
+    challenge = fixed(f"recovery challenge {name}", 32)
+    sealed = VERSION + box_seal(b"WDchal01" + challenge, pk, fixed(f"recovery challenge seal {name}", 32))
+    proof = hashlib.blake2b(challenge, digest_size=32, key=b"WDrcvr01 recovery proof").digest()
     lines += [
         "  {",
         f"    name: '{name}',",
@@ -61,6 +64,9 @@ for name, key in keys.items():
         f"    formatted: '{encode(key)}',",
         f"    publicKey: '{pk.hex()}',",
         f"    grant: '{grant.hex()}',",
+        f"    challenge: '{challenge.hex()}',",
+        f"    sealedChallenge: '{sealed.hex()}',",
+        f"    proof: '{proof.hex()}',",
         "  },",
     ]
 lines += ["] as const;", "", f"export const RECOVERY_TENANT_PUBLIC_KEY = '{x25519_base(tenant_sk).hex()}';", ""]

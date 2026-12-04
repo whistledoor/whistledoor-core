@@ -68,6 +68,25 @@ export async function openTenantGrant(grant: Uint8Array, handler: KeyPair): Prom
 }
 
 /**
+ * Checks that `tenantSk` opens what reporters seal to `tenantPk`: seals 32 random
+ * bytes to `tenantPk` and opens them with `tenantSk`. Used before granting a
+ * tenant key that came from the server (restore with the recovery key), since a
+ * server could hand out a grant for a key of its own.
+ */
+export async function tenantKeyMatches(tenantPk: Uint8Array, tenantSk: Uint8Array): Promise<boolean> {
+  const sodium = await getSodium();
+  assertLength('tenantPk', tenantPk, KEY_BYTES);
+  assertLength('tenantSk', tenantSk, KEY_BYTES);
+  const probe = sodium.randombytes_buf(KEY_BYTES);
+  try {
+    const opened = sodium.crypto_box_seal_open(sodium.crypto_box_seal(probe, tenantPk), tenantPk, tenantSk);
+    return opened.length === probe.length && opened.every((byte, index) => byte === probe[index]);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Re-grant: an unlocked handler opens their own grant and seals the tenant key
  * to another handler's public key (new handler, or one who reset their password).
  */
