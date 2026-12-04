@@ -25,6 +25,7 @@ export {
   grantTenantKey,
   openTenantGrant,
   regrantTenantKey,
+  tenantKeyMatches,
   unwrapHandlerSecretKey,
   wrapHandlerSecretKey,
 } from './keys.js';
@@ -59,6 +60,14 @@ export {
   parseRecoveryKey,
 } from './recovery.js';
 export type { RecoveryKeyErrorReason } from './recovery.js';
+export {
+  RECOVERY_CHALLENGE_BYTES,
+  RECOVERY_PROOF_BYTES,
+  answerRecoveryChallenge,
+  createRecoveryChallenge,
+  recoveryProofMatches,
+} from './recovery-challenge.js';
+export type { RecoveryChallenge } from './recovery-challenge.js';
 export {
   ChainLinkError,
   MESSAGE_HASH_BYTES,
