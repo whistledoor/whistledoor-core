@@ -71,10 +71,10 @@ export function fingerprintMatches(fingerprint: Uint8Array, input: string): bool
 }
 
 /**
- * Compares the last group of a fingerprint with typed input, for the grant
- * step: the new handler reads their fingerprint aloud and the granting handler
- * types the last group. Only this exact group matches, read as
- * `parseFingerprint` reads it.
+ * Compares the last group of a fingerprint with typed input, read as
+ * `parseFingerprint` reads it. Only 20 bits: not enough against a key ground to
+ * match, so grants use `fingerprintMatches` on the full fingerprint
+ * (crypto-design.md section 4).
  */
 export function fingerprintLastGroupMatches(fingerprint: Uint8Array, input: string): boolean {
   const lastGroup = formatFingerprint(fingerprint).replaceAll('-', '').slice(-LAST_GROUP_CHARS);
